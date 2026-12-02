@@ -1,0 +1,299 @@
+{
+  "name": "Синхронизация CMS с PostgreSQL (Ильин)",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "006a9aba-1542-4eba-8add-5e16d588a42b",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "url": "http://77.67.89.207:8080/cms/spares",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "page",
+              "value": "0"
+            },
+            {
+              "name": "size",
+              "value": "10"
+            }
+          ]
+        },
+        "options": {
+          "pagination": {
+            "pagination": {
+              "parameters": {
+                "parameters": [
+                  {
+                    "name": "page",
+                    "value": "={{ $pageCount }}"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        432,
+        0
+      ],
+      "id": "a46ed1a8-4478-475b-8b85-d26fc15d4867",
+      "name": "Получить детали CMS",
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "iwoQjXP02ygT0g7J",
+          "name": "Unnamed credential"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "function getVal(obj, possibleNames) {\n  const keys = Object.keys(obj);\n  for (const name of possibleNames) {\n\n    const foundKey = keys.find(k => k.toLowerCase() === name.toLowerCase());\n    if (foundKey && obj[foundKey] != null && obj[foundKey] !== '') {\n      return obj[foundKey];\n    }\n  }\n  return '';\n}\n\nfunction escapeCsv(value) {\n  const text = String(value);\n  const escaped = text.replace(/\"/g, '\"\"');\n  return /[;\"\\r\\n]/.test(text) ? `\"${escaped}\"` : escaped;\n}\n\nconst allRows = $input.all().map(item => item.json);\n\nconst csvRows = allRows.map(row => {\n\n  const code = getVal(row, ['spareCode', 'sparecode', 'id', 'code']);\n  const name = getVal(row, ['spareName', 'sparename', 'name', 'title']);\n  const desc = getVal(row, ['spareDescription', 'sparedescription', 'description', 'desc']);\n  const type = getVal(row, ['spareType', 'sparetype', 'type']);\n  const status = getVal(row, ['spareStatus', 'sparestatus', 'status']);\n  const price = getVal(row, ['price']);\n  const qty = getVal(row, ['quantity', 'qty']);\n  const date = getVal(row, ['updatedAt', 'updatedat', 'date', 'updated_at']);\n\n  if (!code && !name) return null;\n\n  return [code, name, desc, type, status, price, qty, date]\n    .map(escapeCsv)\n    .join(';');\n}).filter(line => line !== null);\n\nreturn [{\n  json: {\n    csv: csvRows.join('\\n'),\n    rowCount: csvRows.length,\n  },\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1104,
+        0
+      ],
+      "id": "15e4d305-6c5a-4f10-9df0-e8743ab7aad5",
+      "name": "Формирование CSV-файла"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://77.67.89.207:8080/auth/token",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"username\": \"student13\",\n  \"password\": \"zp5#RebnU_[T\"\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1328,
+        0
+      ],
+      "id": "105fd5fb-860c-41b2-b6e2-8d9aaf885fbd",
+      "name": "Получение токена",
+      "credentials": {
+        "httpCustomAuth": {
+          "id": "aJHLRfiSFyyoZxjH",
+          "name": "Custom Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://77.67.89.207:8080/report/csv",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $json.token }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "text/csv",
+        "body": "={{ $('Формирование CSV-файла').first().json.csv }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1552,
+        0
+      ],
+      "id": "19aed118-9caf-4b08-9543-09349bde9e67",
+      "name": "Отправка CSV в Report API"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "CREATE TABLE IF NOT EXISTS spares (\n    spareCode VARCHAR(255) PRIMARY KEY,\n    spareName VARCHAR(255) NOT NULL,\n    spareDescription TEXT,\n    spareType VARCHAR(100) NOT NULL,\n    spareStatus VARCHAR(100) NOT NULL,\n    price VARCHAR(50) NOT NULL,\n    quantity INTEGER NOT NULL,\n    updatedAt VARCHAR(100) NOT NULL\n);",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        208,
+        0
+      ],
+      "id": "17d83ce0-c5ea-43f2-b028-c8918152fc27",
+      "name": "Инициализация БД",
+      "credentials": {
+        "postgres": {
+          "id": "1unHBgsj2FBjAFag",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO spares (spareCode, spareName, spareDescription, spareType, spareStatus, price, quantity, updatedAt)\nVALUES ($1, $2, $3, $4, $5, $6, $7, $8)\nON CONFLICT (spareCode) \nDO UPDATE SET \n    spareName = EXCLUDED.spareName,\n    spareDescription = EXCLUDED.spareDescription,\n    spareType = EXCLUDED.spareType,\n    spareStatus = EXCLUDED.spareStatus,\n    price = EXCLUDED.price,\n    quantity = EXCLUDED.quantity,\n    updatedAt = EXCLUDED.updatedAt;",
+        "options": {
+          "queryReplacement": "={{ $json.spareCode }}, {{ $json.spareName }}, {{ $json.spareDescription }}, {{ $json.spareType }}, {{ $json.spareStatus }}, {{ $json.price }}, {{ $json.quantity }}, {{ $json.updatedAt }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        656,
+        0
+      ],
+      "id": "deb84231-cca5-46b8-9066-c62b00a74ced",
+      "name": "Сохранение в Postgres",
+      "credentials": {
+        "postgres": {
+          "id": "1unHBgsj2FBjAFag",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT spareCode, spareName, spareDescription, spareType, spareStatus, price, quantity, updatedAt \nFROM spares \nORDER BY spareCode;",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        880,
+        0
+      ],
+      "id": "f4f88d02-7d2a-45a2-91d5-72ceb5d60939",
+      "name": "Получение истории с Postgres",
+      "credentials": {
+        "postgres": {
+          "id": "1unHBgsj2FBjAFag",
+          "name": "Postgres account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "Инициализация БД",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Получить детали CMS": {
+      "main": [
+        [
+          {
+            "node": "Сохранение в Postgres",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Формирование CSV-файла": {
+      "main": [
+        [
+          {
+            "node": "Получение токена",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Получение токена": {
+      "main": [
+        [
+          {
+            "node": "Отправка CSV в Report API",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Инициализация БД": {
+      "main": [
+        [
+          {
+            "node": "Получить детали CMS",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Сохранение в Postgres": {
+      "main": [
+        [
+          {
+            "node": "Получение истории с Postgres",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Получение истории с Postgres": {
+      "main": [
+        [
+          {
+            "node": "Формирование CSV-файла",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "cd965b30-19c7-4922-ba71-e1a576e45111",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "13daa941f375bd8f4a64f6db772e61af3045f20a2f11f2a71ba03b4638999910"
+  },
+  "nodeGroups": [],
+  "id": "nZuyHnSLLedUfvvt",
+  "tags": []
+}
